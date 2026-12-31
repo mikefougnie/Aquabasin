@@ -69,7 +69,8 @@ private val SHAPES: List<List<Cell>> = listOf(
     listOf(0, 0, 2, 0, 0, 1, 1, 1, 2, 1),
     listOf(1, 0, 0, 1, 1, 1, 2, 1, 1, 2),
     listOf(0, 0, 1, 1),
-    listOf(0, 0, 1, 1, 2, 2)
+    listOf(0, 0, 1, 1, 2, 2),
+    listOf(0, 0, 1, 0, 2, 0, 3, 0, 0, 1, 3, 1, 0, 2, 3, 2, 0, 3, 1, 3, 2, 3, 3, 3)
 ).map { s -> s.chunked(2).map { Cell(it[0], it[1]) } }
 
 class Game(
@@ -130,8 +131,11 @@ class Game(
         if (kind == Kind.UP || kind == Kind.DOWN) {
             cells = SHAPES[if (pieces < 3) intArrayOf(0, 1, 4)[pieces] else random.nextInt(SHAPES.size)]
         }
-        if (kind == Kind.WATER && pieces > 8 && random.nextFloat() < .35f) {
-            cells = listOf(Cell(0, 0), Cell(1, 0), Cell(0, 1), Cell(1, 1))
+        if (kind == Kind.WATER && pieces > 8) {
+            // drops come 1, 2 or 3 squares wide
+            val s = random.nextFloat()
+            val size = if (s < .1f && pieces > 30) 3 else if (s < .4f) 2 else 1
+            cells = (0 until size * size).map { Cell(it % size, it / size) }
         }
         return Piece(kind, cells)
     }

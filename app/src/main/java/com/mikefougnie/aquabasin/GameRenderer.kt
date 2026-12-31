@@ -724,9 +724,11 @@ class GameRenderer(
                     place(solid, x, y, z, .6f, yaw = time * 40f)
                     box.draw()
                 }
-                Kind.WATER -> if (transparent) {
+                Kind.WATER -> if (transparent && c == p.cells[0]) {
+                    // one drop for the whole piece, sized to what it holds
                     use(dropProgram)
-                    place(dropProgram, x, y, z, if (p.cells.size > 1) 1.05f else 1.3f, pitch = -26f)
+                    val size = when (p.width) { 0 -> 1.3f; 1 -> 2.3f; else -> 3.3f }
+                    place(dropProgram, worldX(shownX + p.width / 2f), y, worldX(shownY + p.depth / 2f), size, pitch = -26f)
                     drop.draw()
                 }
                 Kind.FIRE -> if (!transparent) {
