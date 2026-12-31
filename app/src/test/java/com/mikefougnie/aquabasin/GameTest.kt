@@ -68,15 +68,15 @@ class GameTest {
         }
     }
 
-    @Test fun hollowSquareIsDealtAndStaysOnTheBoard() {
+    @Test fun squareRingIsDealtAndStaysOnTheBoard() {
         val g = game(free = true)
         var found = false
         repeat(500) {
-            if (g.piece.cells.size == 8) {
+            if (g.piece.kind != Kind.WATER && g.piece.cells.size == 12) {
                 found = true
                 repeat(20) { g.move(1, 1) }
                 assertTrue(g.piece.cells.all { c -> inBoard(g.piece.x + c.x, g.piece.y + c.y) })
-                assertTrue(g.piece.cells.none { it == Cell(1, 1) })
+                assertTrue(g.piece.cells.none { it.x in 1..2 && it.y in 1..2 })
             }
             g.land()
         }
