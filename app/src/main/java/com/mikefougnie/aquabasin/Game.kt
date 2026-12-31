@@ -68,7 +68,7 @@ class Game(
     val free: Boolean,
     val startLevel: Int,
     private val events: Events = object : Events {},
-    private val random: Random = Random.Default
+    private val random: Random = Random(System.nanoTime())
 ) {
     val height = IntArray(N * N)
     val water = FloatArray(N * N)
