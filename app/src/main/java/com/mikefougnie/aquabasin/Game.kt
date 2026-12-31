@@ -60,7 +60,16 @@ fun tierName(level: Int) = when {
 private val SHAPES: List<List<Cell>> = listOf(
     listOf(0, 0, 1, 0, 2, 0), listOf(0, 0, 1, 0, 0, 1), listOf(0, 0, 1, 0, 0, 1, 1, 1),
     listOf(0, 0, 1, 0, 2, 0, 1, 1), listOf(0, 0, 1, 0, 2, 0, 2, 1), listOf(0, 0, 1, 0, 2, 0, 3, 0),
-    listOf(0, 0, 1, 0, 1, 1, 2, 1), listOf(0, 0, 1, 0, 2, 0, 0, 1, 0, 2)
+    listOf(0, 0, 1, 0, 1, 1, 2, 1), listOf(0, 0, 1, 0, 2, 0, 0, 1, 0, 2),
+    listOf(0, 0, 1, 0, 2, 0, 0, 1, 2, 1, 0, 2, 1, 2, 2, 2),
+    listOf(0, 0),
+    listOf(0, 0, 1, 0),
+    listOf(0, 0, 1, 0, 2, 0, 0, 1),
+    listOf(1, 0, 2, 0, 0, 1, 1, 1),
+    listOf(0, 0, 2, 0, 0, 1, 1, 1, 2, 1),
+    listOf(1, 0, 0, 1, 1, 1, 2, 1, 1, 2),
+    listOf(0, 0, 1, 1),
+    listOf(0, 0, 1, 1, 2, 2)
 ).map { s -> s.chunked(2).map { Cell(it[0], it[1]) } }
 
 class Game(

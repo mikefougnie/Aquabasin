@@ -68,6 +68,21 @@ class GameTest {
         }
     }
 
+    @Test fun hollowSquareIsDealtAndStaysOnTheBoard() {
+        val g = game(free = true)
+        var found = false
+        repeat(500) {
+            if (g.piece.cells.size == 8) {
+                found = true
+                repeat(20) { g.move(1, 1) }
+                assertTrue(g.piece.cells.all { c -> inBoard(g.piece.x + c.x, g.piece.y + c.y) })
+                assertTrue(g.piece.cells.none { it == Cell(1, 1) })
+            }
+            g.land()
+        }
+        assertTrue(found)
+    }
+
     @Test fun scoresKeepTheTopTen() {
         var list = emptyList<Score>()
         for (i in 1..15) list = rankScore(list, Score("p$i", i * 10, 1)).first
