@@ -11,8 +11,9 @@ android {
         applicationId = "com.mikefougnie.aquabasin"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
+        versionCode = build
+        versionName = "1.0.$build"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
