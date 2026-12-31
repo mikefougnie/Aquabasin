@@ -12,6 +12,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 /** What the on-screen panels show. Sent to the UI thread only when it changes. */
@@ -52,6 +53,9 @@ class GameRenderer(
 
     // eased copies of the board, so land morphs and water looks liquid
     private val rise = FloatArray(N * N)
+    private var landDirty = true
+    private var duckCell = -1
+    private var duckClock = 0f
     private val shown = FloatArray(N * N)
     private var shownX = 4f
     private var shownY = 6f
@@ -111,6 +115,8 @@ class GameRenderer(
         game = Game(free, level, this)
         particles.clear()
         rise.fill(0f)
+        landDirty = true
+        duckCell = -1
         shown.fill(0f)
         overSent = false
         lastAim = null
@@ -194,7 +200,7 @@ class GameRenderer(
         Matrix.setIdentityM(world, 0)
         if (diamond) Matrix.rotateM(world, 0, 45f, 0f, 1f, 0f)
         val projection = FloatArray(16)
-        Matrix.perspectiveM(projection, 0, 36f, width.toFloat() / height, .1f, 200f)
+        Matrix.perspectiveM(projection, 0, 36f, width.toFloat() / height, 2f, 120f)
         val shift = FloatArray(16)
         Matrix.setIdentityM(shift, 0)
         Matrix.translateM(shift, 0, 0f, (bottomInset - topInset).toFloat() / height, 0f)
@@ -287,6 +293,7 @@ class GameRenderer(
         buildLand(dt)
         buildWater(dt)
         publishHud()
+        duckClock -= dt
         drawScene(dt)
     }
 
@@ -334,9 +341,13 @@ class GameRenderer(
         val k = min(1f, dt * 9)
         for (i in 0 until N * N) {
             val target = game.height[i].toFloat()
+            if (rise[i] == target) continue
             rise[i] += (target - rise[i]) * k
             if (abs(target - rise[i]) < .01f) rise[i] = target
+            landDirty = true
         }
+        if (!landDirty) return
+        landDirty = false
         landMesh.clear()
         edgeMesh.clear()
         fun at(x: Int, y: Int) = if (inBoard(x, y)) rise[idx(x, y)] else 0f
@@ -377,96 +388,122 @@ class GameRenderer(
 
     // ---------- water ----------
 
-    private fun basis(t: Float) = floatArrayOf(2 * (t - .5f) * (t - 1), -4 * t * (t - 1), 2 * t * (t - .5f))
+    private val control = FloatArray(9)
+    private val gridX = FloatArray(POINTS * POINTS)
+    private val gridY = FloatArray(POINTS * POINTS)
+    private val gridZ = FloatArray(POINTS * POINTS)
+    private val normalX = FloatArray(POINTS * POINTS)
+    private val normalY = FloatArray(POINTS * POINTS)
+    private val normalZ = FloatArray(POINTS * POINTS)
+
+    private fun seen(i: Int) = shown[i] > .04f
+    private fun level(i: Int) = (game.height[i] + shown[i]) * HS
+
+    /** Height inside one square, curved through its nine control points. */
+    private fun heightAt(u: Float, v: Float, floorY: Float): Float {
+        val u0 = 2 * (u - .5f) * (u - 1); val u1 = -4 * u * (u - 1); val u2 = 2 * u * (u - .5f)
+        val v0 = 2 * (v - .5f) * (v - 1); val v1 = -4 * v * (v - 1); val v2 = 2 * v * (v - .5f)
+        val c = control
+        val s = v0 * (c[0] * u0 + c[1] * u1 + c[2] * u2) +
+            v1 * (c[3] * u0 + c[4] * u1 + c[5] * u2) +
+            v2 * (c[6] * u0 + c[7] * u1 + c[8] * u2)
+        return max(floorY, s)
+    }
+
+    private fun corner(cx: Int, cy: Int, surface: Float, ground: Float): Float {
+        var sum = 0f
+        var n = 0
+        var low = 1e9f
+        for (dy in -1..0) for (dx in -1..0) {
+            val a = cx + dx
+            val b = cy + dy
+            if (!inBoard(a, b)) {
+                low = min(low, ground)
+                continue
+            }
+            val j = idx(a, b)
+            if (seen(j)) {
+                if (abs(level(j) - surface) < .6f) {
+                    sum += level(j)
+                    n++
+                }
+            } else if (game.height[j] * HS < surface - .02f) low = min(low, game.height[j] * HS)
+        }
+        return if (low < 1e9f) min(low + LIFT, surface) else sum / n
+    }
+
+    private fun edge(a: Int, b: Int, surface: Float, ground: Float): Float {
+        if (inBoard(a, b)) {
+            val j = idx(a, b)
+            if (seen(j)) return if (abs(level(j) - surface) < .6f) (surface + level(j)) / 2 else surface
+            if (game.height[j] * HS >= surface - .02f) return surface
+        }
+        return ground + min(.05f, surface - ground)
+    }
+
+    private fun open(a: Int, b: Int, surface: Float): Boolean {
+        if (!inBoard(a, b)) return true
+        val j = idx(a, b)
+        return !seen(j) && game.height[j] * HS < surface - .02f
+    }
+
+    private fun bank(a: Int, b: Int, own: Int, surface: Float): Boolean {
+        if (!inBoard(a, b)) return false
+        val j = idx(a, b)
+        return !seen(j) && game.height[j] > game.height[own] && game.height[j] * HS >= surface - .02f
+    }
 
     /** A smooth surface with rounded shorelines. */
     private fun buildWater(dt: Float) {
         val k = min(1f, dt * 7)
         for (i in 0 until N * N) shown[i] += (game.water[i] - shown[i]) * k
         waterMesh.clear()
-        val h = game.height
-        fun seen(i: Int) = shown[i] > .04f
-        fun level(i: Int) = (h[i] + shown[i]) * HS
 
         for (y in 0 until N) for (x in 0 until N) {
             val i = idx(x, y)
             if (!seen(i)) continue
             val surface = level(i)
-            val ground = h[i] * HS
+            val ground = game.height[i] * HS
+            val floorY = ground + LIFT
             val frozen = if (game.ice[i] > 0) 1f else 0f
 
-            fun corner(cx: Int, cy: Int): Float {
-                var sum = 0f
-                var n = 0
-                var low = 1e9f
-                for (dy in -1..0) for (dx in -1..0) {
-                    val a = cx + dx
-                    val b = cy + dy
-                    if (!inBoard(a, b)) {
-                        low = min(low, ground)
-                        continue
-                    }
-                    val j = idx(a, b)
-                    if (seen(j)) {
-                        if (abs(level(j) - surface) < .6f) {
-                            sum += level(j)
-                            n++
-                        }
-                    } else if (h[j] * HS < surface - .02f) low = min(low, h[j] * HS)
-                }
-                return if (low < 1e9f) min(low + .015f, surface) else sum / n
-            }
-            fun edge(a: Int, b: Int): Float {
-                if (inBoard(a, b)) {
-                    val j = idx(a, b)
-                    if (seen(j)) return if (abs(level(j) - surface) < .6f) (surface + level(j)) / 2 else surface
-                    if (h[j] * HS >= surface - .02f) return surface
-                }
-                return ground + min(.05f, surface - ground)
-            }
-            val control = arrayOf(
-                floatArrayOf(corner(x, y), edge(x, y - 1), corner(x + 1, y)),
-                floatArrayOf(edge(x - 1, y), surface, edge(x + 1, y)),
-                floatArrayOf(corner(x, y + 1), edge(x, y + 1), corner(x + 1, y + 1))
-            )
-            fun heightAt(u: Float, v: Float): Float {
-                val bu = basis(u)
-                val bv = basis(v)
-                var s = 0f
-                for (r in 0..2) for (c in 0..2) s += control[r][c] * bu[c] * bv[r]
-                return max(ground + .01f, s)
-            }
-            fun open(a: Int, b: Int): Boolean {
-                if (!inBoard(a, b)) return true
-                val j = idx(a, b)
-                return !seen(j) && h[j] * HS < surface - .02f
-            }
-            fun bank(a: Int, b: Int): Boolean {
-                if (!inBoard(a, b)) return false
-                val j = idx(a, b)
-                return !seen(j) && h[j] > h[i] && h[j] * HS >= surface - .02f
-            }
-            val round = listOf(0 to 0, 1 to 0, 0 to 1, 1 to 1).filter { (a, b) ->
-                open(x + if (a == 1) 1 else -1, y) && open(x, y + if (b == 1) 1 else -1)
-            }
-            val bankLeft = bank(x - 1, y)
-            val bankRight = bank(x + 1, y)
-            val bankBack = bank(x, y - 1)
-            val bankFront = bank(x, y + 1)
-            fun xz(u: Float, v: Float): FloatArray {
+            control[0] = corner(x, y, surface, ground)
+            control[1] = edge(x, y - 1, surface, ground)
+            control[2] = corner(x + 1, y, surface, ground)
+            control[3] = edge(x - 1, y, surface, ground)
+            control[4] = surface
+            control[5] = edge(x + 1, y, surface, ground)
+            control[6] = corner(x, y + 1, surface, ground)
+            control[7] = edge(x, y + 1, surface, ground)
+            control[8] = corner(x + 1, y + 1, surface, ground)
+
+            val left = open(x - 1, y, surface)
+            val right = open(x + 1, y, surface)
+            val back = open(x, y - 1, surface)
+            val front = open(x, y + 1, surface)
+            val bankLeft = bank(x - 1, y, i, surface)
+            val bankRight = bank(x + 1, y, i, surface)
+            val bankBack = bank(x, y - 1, i, surface)
+            val bankFront = bank(x, y + 1, i, surface)
+
+            for (r in 0..SEG) for (c in 0..SEG) {
+                val u = c / SEG.toFloat()
+                val v = r / SEG.toFloat()
                 var pu = u
                 var pv = v
-                val radius = .48f
-                for ((a, b) in round) {
-                    val cu = if (a == 1) 1 - radius else radius
-                    val cv = if (b == 1) 1 - radius else radius
+                // round off corners that stick out onto open floor
+                val lowU = u < .5f
+                val lowV = v < .5f
+                if ((if (lowU) left else right) && (if (lowV) back else front)) {
+                    val cu = if (lowU) ROUND else 1 - ROUND
+                    val cv = if (lowV) ROUND else 1 - ROUND
                     val du = pu - cu
                     val dv = pv - cv
-                    if ((if (a == 1) du > 0 else du < 0) && (if (b == 1) dv > 0 else dv < 0)) {
+                    if ((if (lowU) du < 0 else du > 0) && (if (lowV) dv < 0 else dv > 0)) {
                         val m = hypot(du, dv)
-                        if (m > radius) {
-                            pu = cu + du / m * radius
-                            pv = cv + dv / m * radius
+                        if (m > ROUND) {
+                            pu = cu + du / m * ROUND
+                            pv = cv + dv / m * ROUND
                         }
                     }
                 }
@@ -475,53 +512,56 @@ class GameRenderer(
                 if (pu > .5f && bankRight) pu += RAMP * (2 * pu - 1)
                 if (pv < .5f && bankBack) pv -= RAMP * (1 - 2 * pv)
                 if (pv > .5f && bankFront) pv += RAMP * (2 * pv - 1)
-                return floatArrayOf(worldX(x) - .5f + pu, worldX(y) - .5f + pv)
-            }
-            fun top(u: Float, v: Float) {
-                val p = xz(u, v)
-                val py = heightAt(u, v)
+
+                val n = r * POINTS + c
+                gridX[n] = worldX(x) - .5f + pu
+                gridY[n] = heightAt(u, v, floorY)
+                gridZ[n] = worldX(y) - .5f + pv
                 val e = .02f
-                val sx = (heightAt(u + e, v) - heightAt(u - e, v)) / (2 * e)
-                val sz = (heightAt(u, v + e) - heightAt(u, v - e)) / (2 * e)
-                val m = kotlin.math.sqrt(sx * sx + 1 + sz * sz)
-                waterMesh.add(p[0], py, p[1], -sx / m, 1 / m, -sz / m, frozen, py - ground, 1f)
+                val sx = (heightAt(u + e, v, floorY) - heightAt(u - e, v, floorY)) / (2 * e)
+                val sz = (heightAt(u, v + e, floorY) - heightAt(u, v - e, floorY)) / (2 * e)
+                val len = sqrt(sx * sx + 1 + sz * sz)
+                normalX[n] = -sx / len
+                normalY[n] = 1 / len
+                normalZ[n] = -sz / len
             }
+
+            fun top(n: Int) = waterMesh.add(
+                gridX[n], gridY[n], gridZ[n], normalX[n], normalY[n], normalZ[n], frozen, gridY[n] - ground, 1f
+            )
             for (r in 0 until SEG) for (c in 0 until SEG) {
-                val u = c / SEG.toFloat()
-                val u1 = (c + 1) / SEG.toFloat()
-                val v = r / SEG.toFloat()
-                val v1 = (r + 1) / SEG.toFloat()
-                top(u, v); top(u, v1); top(u1, v1)
-                top(u, v); top(u1, v1); top(u1, v)
+                val n = r * POINTS + c
+                top(n); top(n + POINTS); top(n + POINTS + 1)
+                top(n); top(n + POINTS + 1); top(n + 1)
             }
             // sides where the water stands above a lower neighbour
-            fun skirt(a: Int, b: Int, nx: Float, nz: Float, at: (Float) -> Pair<Float, Float>) {
-                var base = ground
-                if (inBoard(a, b)) {
-                    val j = idx(a, b)
-                    if (seen(j)) return
-                    base = max(ground, h[j] * HS)
-                }
-                for (c in 0 until SEG) {
-                    val (u, v) = at(c / SEG.toFloat())
-                    val (u1, v1) = at((c + 1) / SEG.toFloat())
-                    val t0 = heightAt(u, v)
-                    val t1 = heightAt(u1, v1)
-                    if (max(t0, t1) <= base + .03f) continue
-                    val pa = xz(u, v)
-                    val pb = xz(u1, v1)
-                    fun put(p: FloatArray, py: Float, wave: Float) =
-                        waterMesh.add(p[0], py, p[1], nx, 0f, nz, frozen, max(.2f, py - base), wave)
-                    put(pa, base, 0f); put(pb, base, 0f); put(pb, max(base, t1), 1f)
-                    put(pa, base, 0f); put(pb, max(base, t1), 1f); put(pa, max(base, t0), 1f)
-                }
-            }
-            skirt(x - 1, y, -1f, 0f) { 0f to it }
-            skirt(x + 1, y, 1f, 0f) { 1f to it }
-            skirt(x, y - 1, 0f, -1f) { it to 0f }
-            skirt(x, y + 1, 0f, 1f) { it to 1f }
+            skirt(x - 1, y, -1f, 0f, 0, POINTS, ground, frozen)
+            skirt(x + 1, y, 1f, 0f, SEG, POINTS, ground, frozen)
+            skirt(x, y - 1, 0f, -1f, 0, 1, ground, frozen)
+            skirt(x, y + 1, 0f, 1f, SEG * POINTS, 1, ground, frozen)
         }
     }
+
+    private fun skirt(a: Int, b: Int, nx: Float, nz: Float, first: Int, step: Int, ground: Float, frozen: Float) {
+        var base = ground
+        if (inBoard(a, b)) {
+            val j = idx(a, b)
+            if (seen(j)) return
+            base = max(ground, game.height[j] * HS)
+        }
+        for (c in 0 until SEG) {
+            val p = first + c * step
+            val q = p + step
+            if (max(gridY[p], gridY[q]) <= base + .04f) continue
+            val tp = max(base, gridY[p])
+            val tq = max(base, gridY[q])
+            side(p, base, nx, nz, frozen, base, 0f); side(q, base, nx, nz, frozen, base, 0f); side(q, tq, nx, nz, frozen, base, 1f)
+            side(p, base, nx, nz, frozen, base, 0f); side(q, tq, nx, nz, frozen, base, 1f); side(p, tp, nx, nz, frozen, base, 1f)
+        }
+    }
+
+    private fun side(n: Int, y: Float, nx: Float, nz: Float, frozen: Float, base: Float, wave: Float) =
+        waterMesh.add(gridX[n], y, gridZ[n], nx, 0f, nz, frozen, max(.2f, y - base), wave)
 
     // ---------- drawing ----------
 
@@ -611,13 +651,17 @@ class GameRenderer(
     }
 
     private fun drawDuck() {
-        var big = -1
-        for (i in 0 until N * N) {
-            if (game.wet(i) && game.water[i] > .5f && game.ice[i] <= 0 && game.lakeFrom(i).size > 5) {
-                big = i
-                break
+        if (duckClock <= 0f || (duckCell >= 0 && !game.wet(duckCell))) {
+            duckClock = .5f
+            duckCell = -1
+            for (i in 0 until N * N) {
+                if (game.wet(i) && game.water[i] > .5f && game.ice[i] <= 0 && game.lakeFrom(i).size > 5) {
+                    duckCell = i
+                    break
+                }
             }
         }
+        val big = duckCell
         if (big < 0) return
         val x = worldX(big % N) + sin(time) * .1f
         val y = game.surface(big) + sin(time * 3) * .03f
@@ -759,5 +803,8 @@ class GameRenderer(
     private companion object {
         const val SEG = 6
         const val RAMP = .27f
+        const val POINTS = SEG + 1
+        const val ROUND = .48f
+        const val LIFT = .025f
     }
 }

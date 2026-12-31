@@ -111,7 +111,8 @@ vec3 sky=mix(vec3(.85,.62,.72),vec3(.35,.5,.9),clamp(r.y,0.,1.));
 col=mix(col,sky,.12+fr*.6);col+=sp;
 col+=vec3(.55,.8,.85)*(1.-smoothstep(.015,.06,d))*step(.5,vi.z)*(.25+.15*ns(vec3(q*4.,t*1.5)));
 col=mix(col,vec3(.82,.95,1.)+sp,f*.8);
-gl_FragColor=vec4(col,mix(mix(.86,.95,smoothstep(0.,.6,d)),.96,f));}
+float thin=mix(.45,1.,max(f,smoothstep(.02,.12,d)));
+gl_FragColor=vec4(col,mix(mix(.86,.95,smoothstep(0.,.6,d)),.96,f)*thin);}
 """
 
 const val DROP_VS = """

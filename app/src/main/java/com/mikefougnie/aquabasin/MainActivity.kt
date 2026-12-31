@@ -42,6 +42,8 @@ class MainActivity : Activity() {
     private val sound = Sound()
     private var playing = false
     private var inGame = false
+    private var lastTop = -1
+    private var lastBottom = -1
 
     private lateinit var hud: LinearLayout
     private lateinit var top: LinearLayout
@@ -92,7 +94,7 @@ class MainActivity : Activity() {
         surface = GLSurfaceView(this).apply {
             setEGLContextClientVersion(2)
             preserveEGLContextOnPause = true
-            setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+            setEGLConfigChooser(SmoothConfig())
             setRenderer(renderer)
         }
         @SuppressLint("ClickableViewAccessibility")
@@ -130,7 +132,11 @@ class MainActivity : Activity() {
         hud.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             val topSpace = top.bottom
             val bottomSpace = hud.height - bottom.top
-            command { setInsets(topSpace, bottomSpace) }
+            if (topSpace != lastTop || bottomSpace != lastBottom) {
+                lastTop = topSpace
+                lastBottom = bottomSpace
+                command { setInsets(topSpace, bottomSpace) }
+            }
         }
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
