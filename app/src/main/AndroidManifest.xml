@@ -9,6 +9,10 @@
         android:icon="@mipmap/ic_launcher"
         android:label="Aquabasin"
         android:theme="@style/AppTheme">
+        <!-- Keep the portrait layout on tablets when targeting Android 16. -->
+        <property
+            android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
+            android:value="true" />
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"

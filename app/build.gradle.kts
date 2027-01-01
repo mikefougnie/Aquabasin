@@ -5,15 +5,28 @@ plugins {
 
 android {
     namespace = "com.mikefougnie.aquabasin"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.mikefougnie.aquabasin"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         val build = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
         versionCode = build
         versionName = "1.0.$build"
+    }
+    // Signed only when the upload key is supplied, so it never lives in the repository.
+    val keystore = System.getenv("KEYSTORE_FILE")
+    if (keystore != null) {
+        signingConfigs {
+            create("upload") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = "upload"
+                keyPassword = System.getenv("KEYSTORE_PASSWORD")
+            }
+        }
+        buildTypes { getByName("release") { signingConfig = signingConfigs.getByName("upload") } }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

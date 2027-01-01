@@ -19,6 +19,25 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
+      - name: Build the Play Store bundle
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          name=Aquabasin-play-unsigned.aab
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+            export KEYSTORE_FILE="$RUNNER_TEMP/upload.jks"
+            name=Aquabasin-play.aab
+          fi
+          ./gradlew bundleRelease --stacktrace
+          mkdir -p play-out
+          cp app/build/outputs/bundle/release/app-release.aab "play-out/$name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aquabasin-bundle
+          path: play-out
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: aquabasin-debug-apk
@@ -32,7 +51,8 @@ jobs:
       - name: Launch on a virtual phone
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 36
+          target: google_apis
           arch: x86_64
           profile: pixel_6
           script: bash .github/scripts/smoke.sh
@@ -52,12 +72,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: aquabasin-debug-apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: aquabasin-bundle
       - name: Publish as the latest release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mv app-debug.apk Aquabasin.apk
-          gh release create "v1.0.${{ github.run_number }}" Aquabasin.apk \
+          gh release create "v1.0.${{ github.run_number }}" Aquabasin.apk Aquabasin-play*.aab \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Aquabasin 1.0.${{ github.run_number }}" \
             --notes "Android 8.0 or newer. Download Aquabasin.apk and open it. If an older copy is installed, uninstall it first."
