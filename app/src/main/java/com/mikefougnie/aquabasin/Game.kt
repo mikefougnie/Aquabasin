@@ -84,6 +84,7 @@ class Game(
     var shake = 0f; private set
     var fast = false
 
+    private var dealt = 0
     private var coolDown = 0f
     private var flowClock = 0f
     private var secondClock = 0f
@@ -103,8 +104,7 @@ class Game(
     private fun draw(): Piece {
         val r = random.nextFloat()
         val kind = when {
-            pieces < 3 -> Kind.UP
-            pieces < 5 -> Kind.WATER
+            dealt++ < 5 -> Kind.UP // five raise blocks to start, so no water yet
             else -> {
                 val q = min(1f, quake())
                 val k = when {
@@ -120,7 +120,7 @@ class Game(
         }
         var cells = listOf(Cell(0, 0))
         if (kind == Kind.UP || kind == Kind.DOWN) {
-            cells = SHAPES[if (pieces < 3) intArrayOf(0, 1, 4)[pieces] else random.nextInt(SHAPES.size)]
+            cells = SHAPES[random.nextInt(SHAPES.size)]
         }
         if (kind == Kind.WATER && pieces > 8) {
             // drops come 1, 2 or 3 squares wide

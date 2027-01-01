@@ -83,6 +83,19 @@ class GameTest {
         assertTrue(found)
     }
 
+    @Test fun openingIsFiveRandomRaiseBlocks() {
+        val openings = (1..40).map { seed ->
+            val g = Game(free = true, startLevel = 1, random = kotlin.random.Random(seed))
+            (1..5).map {
+                assertEquals(Kind.UP, g.piece.kind)
+                val cells = g.piece.cells
+                g.land()
+                cells
+            }
+        }
+        assertTrue(openings.distinct().size > 30)
+    }
+
     @Test fun scoresKeepTheTopTen() {
         var list = emptyList<Score>()
         for (i in 1..15) list = rankScore(list, Score("p$i", i * 10, 1)).first

@@ -359,20 +359,20 @@ let mode={free:false,start:1};
 function reset(){
   h=new Array(N*N).fill(0);w=new Array(N*N).fill(0);ice=new Array(N*N).fill(0);hole=new Array(N*N).fill(false);
   parts.forEach(p=>world.remove(p.m));parts.length=0;shown.fill(0);rise.fill(0);
-  G={free:mode.free,score:0,pieces:0,level:mode.start,drain:0,mult:1,run:false,over:false,shake:0,bonus:0,fast:false,msgT:0,cool:0};
+  G={free:mode.free,score:0,pieces:0,dealt:0,level:mode.start,drain:0,mult:1,run:false,over:false,shake:0,bonus:0,fast:false,msgT:0,cool:0};
   G.next=draw();spawn();
 }
 const quake=()=>h.reduce((a,b)=>a+b,0)/220;
 function draw(){
   const n=G.pieces,r=Math.random();
   let type;
-  if(n<3)type="up";else if(n===3||n===4)type="water";else{
+  if(G.dealt++<5)type="up";else{
     const q=Math.min(1,quake());
     type=r<.40?"up":r<.55+q*.1?"dn":r<.76+q*.05?"water":r<.90?"fire":r<.95?"ice":"bomb";
     if(type==="bomb"&&n<20)type="water";
   }
   let cells=[[0,0]];
-  if(type==="up"||type==="dn")cells=SHAPES[n<3?[0,1,4][n]:Math.random()*SHAPES.length|0].map(c=>c.slice());
+  if(type==="up"||type==="dn")cells=SHAPES[Math.random()*SHAPES.length|0].map(c=>c.slice());
   if(type==="water"&&n>8){const s=Math.random(),k=s<.1&&n>30?3:s<.4?2:1;cells=[];for(let y=0;y<k;y++)for(let x=0;x<k;x++)cells.push([x,y]);}
   return{type,cells};
 }
